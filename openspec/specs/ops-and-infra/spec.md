@@ -8,6 +8,12 @@ Asegurar la disponibilidad, seguridad, respaldos recuperables y observabilidad d
 ### Requirement: Containerized Deployment with Pinned Versions
 The stack (`n8n`, `postgres`, and reverse proxy/tunnel) MUST run via `infrastructure/docker-compose.yml` on Ubuntu 24.04 LTS using pinned image tags (e.g., `n8nio/n8n:1.x.y`, `postgres:16.x-alpine`). Using `:latest` or auto-update tools (e.g., Watchtower) is strictly prohibited.
 
+### Requirement: Database Isolation for Bot Tables
+`infrastructure/db/init.sql` MUST provision a dedicated PostgreSQL database (`BOT_POSTGRES_DB=finanzas_bot`) separate from n8n's internal database (`POSTGRES_DB`) to host `bot_pending_actions` and `bot_processed_updates`, ensuring n8n schema migrations cannot collide with bot tables.
+
+### Requirement: Google Drive OAuth2 Production Mode
+Because personal Google Drive does not grant storage quota to Service Accounts, the Google Cloud OAuth2 app used by n8n for uploading receipt evidence MUST be published in **Production** mode (preventing 7-day refresh token expiration). Server backups via `rclone` MUST likewise authenticate to Google Drive via personal OAuth2.
+
 ### Requirement: Network Isolation & Editor Protection
 Only the `/webhook/*` path of n8n MAY be publicly reachable from the internet. The n8n editor UI (`/`) MUST be protected behind strong access control (Cloudflare Tunnel + Cloudflare Access preferred, or Caddy with TLS + IP/auth restriction).
 
@@ -30,12 +36,14 @@ All workflows MUST attach to the global error workflow `05-manejo-errores`.
 - **THEN** the user who sent the message MUST receive a friendly Spanish message (*"No pude guardarlo ahora, intenta en un minuto"*)
 - **AND** `TELEGRAM_ADMIN_CHAT_ID` MUST receive a technical alert (workflow name, failed node, error message, sanitized payload with tokens/secrets redacted)
 
-### Requirement: Automated Backups & Key Custody
-A scheduled cron job MUST run daily/weekly to execute `pg_dump` on PostgreSQL and export n8n workflows, uploading compressed archives via `rclone` to `GOOGLE_DRIVE_BACKUP_FOLDER_ID` (complementing Hostinger weekly backups).
+### Requirement: Automated Backups, Retention & Restore Drills
+A scheduled cron job MUST run daily at `03:00 America/Lima` to execute `pg_dump` on both PostgreSQL databases (`POSTGRES_DB` and `finanzas_bot`) and export n8n workflows, uploading compressed archives via `rclone` (OAuth2) to `GOOGLE_DRIVE_BACKUP_FOLDER_ID` (complementing Hostinger weekly backups).
+- **Retention policy:** Keep the last **14 daily** backups, **4 weekly** backups (Sundays), and **6 monthly** backups (1st of month).
+- **Restore verification:** Execute a quarterly (every 3 months) full restore drill into a temporary container verifying SQL restore, workflow import, and credential decryption with `N8N_ENCRYPTION_KEY`, logging the result in `docs/runbook.md`.
 
 #### Scenario: Credential restoration dependency
 - **WHEN** the service is provisioned or restored on a new VPS
 - **THEN** `N8N_ENCRYPTION_KEY` MUST be retrieved from an external password manager (never stored only on the VPS or in Git) to decrypt n8n credentials
 
 ### Requirement: External Monitoring & Runbook
-The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, full backup restore test, secret rotation, and manual Docker image upgrades.
+The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, Telegram `setWebhook` registration with `secret_token`, quarterly backup restore drills, secret/OAuth rotation, and manual Docker image upgrades.

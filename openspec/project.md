@@ -6,9 +6,9 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 ## Tech Stack
 - **Canal de entrada:** Telegram Bot API (Webhook + BotFather + Inline Keyboards).
 - **Orquestación:** n8n Community Edition (autoalojado en Docker).
-- **Base de datos interna y estado:** PostgreSQL (almacenamiento interno de n8n + tabla `bot_pending_actions` para estado efímero de interacciones).
+- **Base de datos interna y estado:** PostgreSQL con dos bases de datos separadas dentro del mismo contenedor: la DB interna de n8n (`POSTGRES_DB`) y una DB dedicada para el bot (`BOT_POSTGRES_DB=finanzas_bot`, creada vía `infrastructure/db/init.sql`) con `bot_pending_actions` (estado efímero de interacciones) y `bot_processed_updates` (idempotencia de webhooks), evitando colisiones con migraciones de n8n.
 - **IA / Extracción:** **Gemini Flash** vía **API Key dedicada de Google AI Studio** en capa *pay-as-you-go* (cubierta por créditos mensuales de Google AI Pro). Procesamiento multimodal nativo (texto, fotos de boletas, capturas de transferencias y notas de voz) con *Structured Outputs* (JSON Schema). Aislado en un sub-workflow intercambiable; Ollama local queda únicamente como respaldo secundario para texto (descartado para visión en este servidor).
-- **Almacenamiento (Fuente de verdad):** Google Sheets (vía Google Sheets API con Service Account) + Google Drive (respaldo de imágenes originales y backups).
+- **Almacenamiento (Fuente de verdad):** Google Sheets (vía Google Sheets API con **Service Account**) + Google Drive (respaldo de imágenes originales vía **OAuth2** de cuenta personal en n8n —ya que las Service Accounts no tienen cuota en Drive personal— y backups del VPS vía `rclone` con **OAuth2**).
 - **Infraestructura:** VPS Hostinger KVM 2 (2 vCPU, 8 GB RAM, sin GPU), Ubuntu 24.04 LTS, Docker & Docker Compose.
 - **Red y TLS:** Cloudflare Tunnel + Cloudflare Access (opción preferida para no exponer puertos 80/443 y aislar el editor de n8n) o Caddy con HTTPS automático (Let's Encrypt) restringiendo el acceso al editor.
 - **Respaldo y monitoreo:** `pg_dump` + exportación de flujos n8n vía cron + `rclone` hacia Google Drive; backups semanales de Hostinger; UptimeRobot o Uptime Kuma.
@@ -31,8 +31,8 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
   4. `04-resumen-programado`: reportes automáticos semanal y mensual.
   5. `05-manejo-errores`: captura global de fallos con degradación elegante (mensaje simple al usuario, detalle técnico sanitizado solo al `admin`).
   6. `sub-llm-extractor` (sub-workflow interno): único punto de llamada a la API de Gemini (`LLM_MODEL` parametrizado por `.env`). Recibe `{tipo_entrada, contenido, caption, categorias}` y devuelve el contrato estándar `movimientos[]`, permitiendo cambiar de modelo o proveedor sin tocar los flujos principales.
-- **Estado de interacciones:** Debido al límite de 64 bytes de `callback_data` en Telegram, toda acción pendiente (confirmación de duplicados, cambio de categoría, borrado rápido) persiste su payload en PostgreSQL (`bot_pending_actions`) con TTL de 15 minutos.
-- **Anti-duplicados no bloqueante:** Se calcula un hash normalizado `(fecha + monto + comercio_normalizado)` que actúa como alerta interactiva (`Guardar igual` / `Cancelar`), nunca como descarte silencioso.
+- **Estado de interacciones e idempotencia:** Debido al límite de 64 bytes de `callback_data` en Telegram, toda acción pendiente (confirmación de duplicados, cambio de categoría, borrado rápido) persiste su payload en la DB dedicada `finanzas_bot` (`bot_pending_actions`, TTL 15 minutos). La misma DB almacena `bot_processed_updates` para deduplicar reintentos de webhook por `update_id`.
+- **Anti-duplicados no bloqueante:** Se calcula un hash normalizado `(fecha + usuario + monto + categoria + comercio_normalizado)` que actúa como alerta interactiva (`Guardar igual` / `Cancelar`), nunca como descarte silencioso. Cuando `comercio` es `"Sin especificar"`, la alerta se restringe a una ventana de 15 minutos del mismo usuario para evitar falsos positivos.
 - **Inyección de catálogo cerrado:** Las categorías válidas viven en la pestaña `Categorías` de Google Sheets y se inyectan dinámicamente en el esquema del LLM.
 
 ## Security & Privacy Rules
@@ -61,10 +61,10 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 Variables mínimas requeridas por la infraestructura:
 - `TZ=America/Lima`
 - `N8N_ENCRYPTION_KEY`, `N8N_HOST`, `WEBHOOK_URL`
-- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+- `POSTGRES_DB`, `BOT_POSTGRES_DB=finanzas_bot`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ADMIN_CHAT_ID`
 - `LLM_PROVIDER=gemini`, `LLM_API_KEY`, `LLM_MODEL` (alias estable de Gemini Flash)
-- `GOOGLE_SHEETS_ID`, `GOOGLE_DRIVE_EVIDENCE_FOLDER_ID`, `GOOGLE_DRIVE_BACKUP_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON_PATH`
+- `GOOGLE_SHEETS_ID`, `GOOGLE_DRIVE_EVIDENCE_FOLDER_ID`, `GOOGLE_DRIVE_BACKUP_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON_PATH` (solo Sheets; credenciales OAuth2 de Drive viven cifradas en n8n y `rclone.conf`)
 
 ## Scope & Non-Goals (Phase 1)
 - **In Scope:** Ingesta por Telegram (texto, foto, audio), extracción con Gemini Flash vía `sub-llm-extractor`, persistencia en Google Sheets + Drive, comandos básicos, botones inline, detección de duplicados, resúmenes programados, backups automatizados y runbook operativo.

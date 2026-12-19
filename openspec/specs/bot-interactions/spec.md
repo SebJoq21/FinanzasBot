@@ -6,7 +6,7 @@ Ofrecer una experiencia sin fricción para usuarios no técnicos en Telegram med
 ## Requirements
 
 ### Requirement: Ephemeral State Store in PostgreSQL
-Because Telegram restricts `callback_data` to 64 bytes, interactive button payloads MUST be stored in PostgreSQL table `bot_pending_actions` (`action_id` short UUID/token, `chat_id`, `action_type`, `payload_json`, `status`, `expires_at` with 15-minute TTL).
+Because Telegram restricts `callback_data` to 64 bytes, interactive button payloads MUST be stored in the dedicated `finanzas_bot` PostgreSQL database (isolated from n8n's internal database) in table `bot_pending_actions` (`action_id` short UUID/token, `chat_id`, `action_type`, `payload_json`, `status`, `expires_at` with 15-minute TTL).
 
 #### Scenario: Expired inline button tapped
 - **WHEN** a user taps an inline button whose `action_id` has expired (> 15 minutes) or is already resolved
@@ -38,4 +38,6 @@ The bot MUST implement 4 simple commands in Spanish:
 - **AND** it MUST leave User B's transaction untouched
 
 ### Requirement: Scheduled Summaries (`04-resumen-programado`)
-The system MUST automatically send a family financial summary to the 3 authorized `chat_id`s on a weekly schedule (e.g., Sundays 20:00 `America/Lima`) and monthly schedule (1st day of month 09:00 `America/Lima`).
+The system MUST automatically send a family financial summary in Spanish to the 3 authorized `chat_id`s, aggregating only `Movimientos` rows where `estado = "activo"` and `tipo != "transferencia_interna"`:
+- **Weekly summary** (Sundays 20:00 `America/Lima`, covering Mon–Sun): MUST include date range, total expenses, total income, net balance in `PEN`, top 3 expense categories, compact breakdown by member, and count of pending rows in `Por revisar` (if > 0).
+- **Monthly summary** (1st day of month 09:00 `America/Lima`, covering the previous full calendar month): MUST include total expenses, total income, net balance in `PEN`, percentage variation in expenses vs. the prior month, top 5 expense categories (amount and `%` share), total per member, and count of pending rows in `Por revisar`.
