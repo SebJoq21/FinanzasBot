@@ -6,9 +6,10 @@ infrastructure/.env
 infrastructure/.env.*
 !infrastructure/.env.example
 
-# Google Service Account & OAuth credentials
+# Google Service Account, OAuth & rclone credentials
 *service-account*.json
 *credentials*.json
+rclone.conf
 secrets/
 *.pem
 *.key
@@ -16,7 +17,11 @@ secrets/
 # Family evaluation raw data (private receipts, screenshots, audio)
 evals/raw/
 
-# Local database dumps, backups & logs
+# Local database data volumes, dumps, backups & logs
+infrastructure/data/
+pgdata/
+postgres_data/
+n8n_data/
 *.sql.gz
 *.tar.gz
 *.dump
