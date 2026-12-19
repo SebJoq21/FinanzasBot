@@ -49,7 +49,7 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 
 ## Engineering & Testing Conventions
 - **Versionado de infraestructura:** Todas las imágenes en `docker-compose.yml` deben usar tags fijos (prohibido `:latest` y actualizaciones automáticas).
-- **Control de versiones:** Repositorio privado en GitHub con `infra/`, `workflows/` (JSON exportados), `prompts/`, `openspec/` y `docs/runbook.md`.
+- **Control de versiones:** Repositorio privado en GitHub con `infrastructure/`, `workflows/` (JSON exportados), `prompts/`, `openspec/` y `docs/runbook.md`.
 - **Laboratorio de prompts:** Google AI Studio Playground se utiliza exclusivamente como entorno de pruebas para validar `prompts/extraction.system.md` y `prompts/extraction.schema.json` antes de desplegar cambios en `sub-llm-extractor`.
 - **Higiene de datos de prueba:** Las boletas y capturas reales de la familia viven únicamente en local dentro de `evals/raw/` (listado en `.gitignore`). En Git solo se suben casos anonimizados (`evals/cases.sample.json`).
 - **Benchmark obligatorio:** Cualquier cambio de modelo o prompt debe evaluarse contra 20–30 muestras reales (boletas físicas, capturas de transferencias, audios y mensajes de texto) cumpliendo:

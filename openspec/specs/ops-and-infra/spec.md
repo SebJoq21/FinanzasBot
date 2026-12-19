@@ -6,7 +6,7 @@ Asegurar la disponibilidad, seguridad, respaldos recuperables y observabilidad d
 ## Requirements
 
 ### Requirement: Containerized Deployment with Pinned Versions
-The stack (`n8n`, `postgres`, and reverse proxy/tunnel) MUST run via `infra/docker-compose.yml` on Ubuntu 24.04 LTS using pinned image tags (e.g., `n8nio/n8n:1.x.y`, `postgres:16.x-alpine`). Using `:latest` or auto-update tools (e.g., Watchtower) is strictly prohibited.
+The stack (`n8n`, `postgres`, and reverse proxy/tunnel) MUST run via `infrastructure/docker-compose.yml` on Ubuntu 24.04 LTS using pinned image tags (e.g., `n8nio/n8n:1.x.y`, `postgres:16.x-alpine`). Using `:latest` or auto-update tools (e.g., Watchtower) is strictly prohibited.
 
 ### Requirement: Network Isolation & Editor Protection
 Only the `/webhook/*` path of n8n MAY be publicly reachable from the internet. The n8n editor UI (`/`) MUST be protected behind strong access control (Cloudflare Tunnel + Cloudflare Access preferred, or Caddy with TLS + IP/auth restriction).
