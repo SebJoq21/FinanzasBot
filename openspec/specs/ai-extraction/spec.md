@@ -44,8 +44,15 @@ Transactions with `confianza < 0.75` or missing mandatory fields MUST be flagged
 - **THEN** the response MUST include a non-empty `razon_baja_confianza`
 - **AND** downstream storage MUST route the entry to `Por revisar` instead of `Movimientos`
 
-### Requirement: Privacy & Cost Controls
-The system MUST use a dedicated Google AI Studio API Key on a paid billing tier with a configured monthly spend cap (e.g., `$5 USD`). Prompts MUST NOT inject full personal names or bank account numbers.
+### Requirement: Privacy, Inline Media & Cost Controls
+The system MUST use a dedicated Google AI Studio API Key on a paid billing tier, preferring **Prepay Billing** (hard stop at `$0` balance, linking Google AI Pro monthly credits in AI Studio) alongside a monthly **Project Spend Cap** (e.g., `$5 USD`, noting ~10-minute billing reporting lag), Cloud Billing budget alerts, and a bounded `max_output_tokens` in `sub-llm-extractor`.
+- **Inline media transfer:** Images and voice notes MUST be sent inline as base64 in the API request (rather than persisting via Gemini's File API); the gateway limits (10 MB image ≈ 13.3 MB base64; 5 MB audio ≈ 6.7 MB base64) fit comfortably within Gemini API's inline request payload limit.
+- **Accepted residual privacy risk:** Prompts MUST NOT inject full personal names or bank account numbers. Paid tier terms guarantee no model training on inputs/outputs; however, Google retains data for a limited window for abuse monitoring (currently documented at ~55 days — confirm against current Gemini API terms at activation) and physical receipts/transfer screenshots may contain visible PII. This residual risk is explicitly accepted for everyday household receipts (users should avoid uploading full bank statements or ID documents).
+
+#### Scenario: Monthly spend cap or prepaid balance exhausted (`429`)
+- **WHEN** Gemini API returns HTTP `429` due to reaching the Project Spend Cap or exhausting prepaid balance
+- **THEN** the bot MUST NOT tell the user to retry in a minute
+- **AND** it MUST reply with a friendly Spanish notice (*"El asistente de IA está en pausa este mes"*) and send an immediate alert to `TELEGRAM_ADMIN_CHAT_ID`
 
 ### Requirement: Benchmark Acceptance Gate
 Before deploying changes to `prompts/extraction.system.md`, `prompts/extraction.schema.json`, or `LLM_MODEL`, the configuration MUST be validated in Google AI Studio Playground against 20–30 real family samples (receipts, transfer screenshots, voice notes, text) meeting:
