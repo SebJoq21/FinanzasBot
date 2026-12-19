@@ -1,0 +1,30 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+infrastructure/.env
+infrastructure/.env.*
+!infrastructure/.env.example
+
+# Google Service Account & OAuth credentials
+*service-account*.json
+*credentials*.json
+secrets/
+*.pem
+*.key
+
+# Family evaluation raw data (private receipts, screenshots, audio)
+evals/raw/
+
+# Local database dumps, backups & logs
+*.sql.gz
+*.tar.gz
+*.dump
+*.log
+backups/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
