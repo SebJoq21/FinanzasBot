@@ -36,10 +36,10 @@ All workflows MUST attach to the global error workflow `05-manejo-errores`.
 - **THEN** the user who sent the message MUST receive a friendly Spanish message (*"No pude guardarlo ahora, intenta en un minuto"*)
 - **AND** `TELEGRAM_ADMIN_CHAT_ID` MUST receive a technical alert (workflow name, failed node, error message, sanitized payload with tokens/secrets redacted)
 
-#### Scenario: Gemini API paused by spend cap or exhausted prepaid balance (`429`)
-- **WHEN** `sub-llm-extractor` fails with HTTP `429` caused by Project Spend Cap or exhausted Prepay balance
+#### Scenario: Gemini API paused by Prepay balance `$0` or Project Spend Cap (`429`)
+- **WHEN** `sub-llm-extractor` fails with HTTP `429` caused by Prepay balance reaching `$0` or hitting the Project Spend Cap
 - **THEN** the user MUST receive *"El asistente de IA está en pausa este mes"* (rather than asking them to retry in a minute)
-- **AND** `TELEGRAM_ADMIN_CHAT_ID` MUST receive an immediate billing/cap alert
+- **AND** `TELEGRAM_ADMIN_CHAT_ID` MUST receive an immediate billing/balance alert (in addition to preventive low-balance alerts configured in Cloud Billing / AI Studio before reaching `$0`)
 
 ### Requirement: Automated Backups, Retention & Restore Drills
 A scheduled cron job MUST run daily at `03:00 America/Lima` to execute `pg_dump` on both PostgreSQL databases (`POSTGRES_DB` and `finanzas_bot`) and export n8n workflows, uploading compressed archives via `rclone` (OAuth2) to `GOOGLE_DRIVE_BACKUP_FOLDER_ID` (complementing Hostinger weekly backups).
@@ -51,4 +51,4 @@ A scheduled cron job MUST run daily at `03:00 America/Lima` to execute `pg_dump`
 - **THEN** `N8N_ENCRYPTION_KEY` MUST be retrieved from an external password manager (never stored only on the VPS or in Git) to decrypt n8n credentials
 
 ### Requirement: External Monitoring & Runbook
-The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, Cloudflare Access **Bypass** rule for `/webhook/*`, Telegram `setWebhook` registration with `secret_token`, quarterly backup restore drills, secret/OAuth rotation (including accepting the unverified app consent screen), manual Docker image upgrades, and safe n8n exports (explicitly prohibiting `n8n export:credentials --decrypted` and storing any credential export inside Git — only workflow JSONs are versioned).
+The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, verifying the AI Studio project shows **Paid** status under Prepay Billing with low-balance alerts configured, Cloudflare Access **Bypass** rule for `/webhook/*`, Telegram `setWebhook` registration with `secret_token`, quarterly backup restore drills, secret/OAuth rotation (including accepting the unverified app consent screen), manual Docker image upgrades, and safe n8n exports (explicitly prohibiting `n8n export:credentials --decrypted` and storing any credential export inside Git — only workflow JSONs are versioned).

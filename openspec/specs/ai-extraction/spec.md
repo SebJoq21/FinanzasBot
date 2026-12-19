@@ -1,7 +1,7 @@
 # Spec: AI Extraction (`sub-llm-extractor`)
 
 ## Purpose
-Extraer movimientos financieros estructurados desde texto libre, fotos de boletas físicas, capturas de billeteras digitales y notas de voz mediante Gemini Flash (API Key de Google AI Studio en capa *pay-as-you-go*), manteniendo al proveedor desacoplado del resto de los flujos.
+Extraer movimientos financieros estructurados desde texto libre, fotos de boletas físicas, capturas de billeteras digitales y notas de voz mediante Gemini Flash (API Key dedicada de Google AI Studio en **Prepay Billing** con proyecto en estado **Paid**), manteniendo al proveedor desacoplado del resto de los flujos.
 
 ## Requirements
 
@@ -45,12 +45,13 @@ Transactions with `confianza < 0.75` or missing mandatory fields MUST be flagged
 - **AND** downstream storage MUST route the entry to `Por revisar` instead of `Movimientos`
 
 ### Requirement: Privacy, Inline Media & Cost Controls
-The system MUST use a dedicated Google AI Studio API Key on a paid billing tier, preferring **Prepay Billing** (hard stop at `$0` balance, linking Google AI Pro monthly credits in AI Studio) alongside a monthly **Project Spend Cap** (e.g., `$5 USD`, noting ~10-minute billing reporting lag), Cloud Billing budget alerts, and a bounded `max_output_tokens` in `sub-llm-extractor`.
-- **Inline media transfer:** Images and voice notes MUST be sent inline as base64 in the API request (rather than persisting via Gemini's File API); the gateway limits (10 MB image ≈ 13.3 MB base64; 5 MB audio ≈ 6.7 MB base64) fit comfortably within Gemini API's inline request payload limit.
+The system MUST use a dedicated Google AI Studio API Key under **Prepay Billing** (initial deposit + Google AI Pro monthly credits pooled in the same balance) and the owner MUST verify that the project status shows **Paid** in Google AI Studio before activating the API Key (no-training guarantees depend on *Paid Services* terms regardless of Prepay vs. card billing):
+- **Layered cost controls:** The **Prepay balance** (hard stop when balance hits `$0`) is the primary hard cap; a monthly **Project Spend Cap** (e.g., `$5 USD`, noting ~10-minute reporting lag) acts as the second layer, backed by preventive low-balance/budget alerts to `TELEGRAM_ADMIN_CHAT_ID` (e.g., at 80% spend or `< $2 USD` remaining) and a bounded `max_output_tokens` in `sub-llm-extractor`.
+- **Inline media transfer:** Images and voice notes MUST be sent inline as base64 in the API request (rather than persisting via Gemini's File API). Verified inline request payload limit: **100 MB** on standard Gemini API endpoints (**20 MB** on older/conservative endpoints), verified `2026-12-18`; gateway limits (10 MB image ≈ 13.3 MB base64; 5 MB audio ≈ 6.7 MB base64) fit comfortably within both.
 - **Accepted residual privacy risk:** Prompts MUST NOT inject full personal names or bank account numbers. Paid tier terms guarantee no model training on inputs/outputs; however, Google retains data for a limited window for abuse monitoring (currently documented at ~55 days — confirm against current Gemini API terms at activation) and physical receipts/transfer screenshots may contain visible PII. This residual risk is explicitly accepted for everyday household receipts (users should avoid uploading full bank statements or ID documents).
 
-#### Scenario: Monthly spend cap or prepaid balance exhausted (`429`)
-- **WHEN** Gemini API returns HTTP `429` due to reaching the Project Spend Cap or exhausting prepaid balance
+#### Scenario: Prepaid balance at `$0` or monthly spend cap reached (`429`)
+- **WHEN** Gemini API rejects requests (HTTP `429`) because the Prepay balance reached `$0` or the Project Spend Cap was hit
 - **THEN** the bot MUST NOT tell the user to retry in a minute
 - **AND** it MUST reply with a friendly Spanish notice (*"El asistente de IA está en pausa este mes"*) and send an immediate alert to `TELEGRAM_ADMIN_CHAT_ID`
 
