@@ -12,10 +12,10 @@ The stack (`n8n`, `postgres`, and reverse proxy/tunnel) MUST run via `infrastruc
 `infrastructure/db/init.sql` MUST provision a dedicated PostgreSQL database (`BOT_POSTGRES_DB=finanzas_bot`) separate from n8n's internal database (`POSTGRES_DB`) to host `bot_pending_actions` and `bot_processed_updates`, ensuring n8n schema migrations cannot collide with bot tables.
 
 ### Requirement: Google Drive OAuth2 Production Mode
-Because personal Google Drive does not grant storage quota to Service Accounts, the Google Cloud OAuth2 app used by n8n for uploading receipt evidence MUST be published in **Production** mode (preventing 7-day refresh token expiration). Server backups via `rclone` MUST likewise authenticate to Google Drive via personal OAuth2.
+Because personal Google Drive does not grant storage quota to Service Accounts, the Google Cloud OAuth2 app used by n8n for uploading receipt evidence MUST be published in **Production** mode (preventing 7-day refresh token expiration) using least-privilege scopes (`drive.file` preferred). Because the app is unverified by Google, the owner will accept the Google consent warning screen during initial setup as the sole authorized account. Server backups via `rclone` MUST likewise authenticate to Google Drive via personal OAuth2 using `RCLONE_REMOTE_NAME`.
 
 ### Requirement: Network Isolation & Editor Protection
-Only the `/webhook/*` path of n8n MAY be publicly reachable from the internet. The n8n editor UI (`/`) MUST be protected behind strong access control (Cloudflare Tunnel + Cloudflare Access preferred, or Caddy with TLS + IP/auth restriction).
+Only the `/webhook/*` path of n8n MAY be publicly reachable from the internet. The n8n editor UI (`/`) MUST be protected behind strong access control (Cloudflare Tunnel + Cloudflare Access preferred, or Caddy with TLS + IP/auth restriction). When using Cloudflare Access, `/webhook/*` MUST have an explicit **Bypass** policy configured so Telegram webhook deliveries are not blocked by authentication.
 
 #### Scenario: External request to n8n editor
 - **WHEN** an unauthenticated external client accesses the n8n root URL
@@ -46,4 +46,4 @@ A scheduled cron job MUST run daily at `03:00 America/Lima` to execute `pg_dump`
 - **THEN** `N8N_ENCRYPTION_KEY` MUST be retrieved from an external password manager (never stored only on the VPS or in Git) to decrypt n8n credentials
 
 ### Requirement: External Monitoring & Runbook
-The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, Telegram `setWebhook` registration with `secret_token`, quarterly backup restore drills, secret/OAuth rotation, and manual Docker image upgrades.
+The service MUST be monitored externally (UptimeRobot or Uptime Kuma) with alerts to the admin, and `docs/runbook.md` MUST document step-by-step procedures for service restart, Cloudflare Access **Bypass** rule for `/webhook/*`, Telegram `setWebhook` registration with `secret_token`, quarterly backup restore drills, secret/OAuth rotation (including accepting the unverified app consent screen), and manual Docker image upgrades.

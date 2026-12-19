@@ -6,7 +6,7 @@ Gestionar la entrada segura de eventos desde la Telegram Bot API hacia n8n, gara
 ## Requirements
 
 ### Requirement: Webhook Secret Validation
-The entrypoint MUST use a generic n8n **Webhook** node (rather than the `Telegram Trigger` node, which does not guarantee native secret-token validation) and MUST validate the `X-Telegram-Bot-Api-Secret-Token` HTTP header against `TELEGRAM_WEBHOOK_SECRET` before executing any workflow logic. The webhook MUST be registered via Telegram's `setWebhook` API with `secret_token` configured.
+The entrypoint MUST use a generic n8n **Webhook** node (rather than the `Telegram Trigger` node, which does not guarantee native secret-token validation) and MUST validate the `X-Telegram-Bot-Api-Secret-Token` HTTP header against `TELEGRAM_WEBHOOK_SECRET` before executing any workflow logic. The webhook MUST be registered via Telegram's `setWebhook` API with `secret_token` configured (restricted by Telegram to `[A-Za-z0-9_-]`, max 256 characters).
 
 #### Scenario: Invalid or missing secret token
 - **WHEN** an incoming webhook request lacks the header or does not match `TELEGRAM_WEBHOOK_SECRET`
@@ -22,7 +22,7 @@ Because Telegram retries webhook deliveries on slow responses or transient error
 - **AND** it MUST NOT invoke `sub-llm-extractor` or append duplicate rows to Google Sheets
 
 ### Requirement: Strict User Whitelist
-The system MUST only process updates whose `chat_id` is listed in `TELEGRAM_ALLOWED_CHAT_IDS` (exactly 3 authorized family accounts).
+`TELEGRAM_ALLOWED_CHAT_IDS` in `.env` MUST be the **single source of truth for authorization** (exactly 3 authorized family accounts); the `Usuarios` sheet is metadata-only (`nombre_corto`, `rol`) and MUST NOT grant access. The system MUST only process updates whose `chat_id` is listed in `TELEGRAM_ALLOWED_CHAT_IDS`.
 
 #### Scenario: Unauthorized user sends a message
 - **WHEN** a message or callback arrives from a `chat_id` not in `TELEGRAM_ALLOWED_CHAT_IDS`
@@ -42,7 +42,7 @@ The system MUST route incoming updates to the appropriate workflow (`01-ingesta-
 #### Scenario: Photo with caption
 - **WHEN** an authorized user sends a photo or screenshot accompanied by a text caption
 - **THEN** the gateway MUST download the highest-resolution image within the size limit
-- **AND** it MUST pass both the image binary and the `caption` text together to `02-ingesta-media`
+- **AND** it MUST pass the image binary, Telegram's stable `file_unique_id`, and the `caption` text together to `02-ingesta-media`
 
 #### Scenario: Album (`media_group_id`) submission
 - **WHEN** an authorized user sends multiple photos in a single album

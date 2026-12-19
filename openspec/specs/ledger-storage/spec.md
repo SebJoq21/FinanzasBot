@@ -7,9 +7,9 @@ Persistir todos los movimientos financieros en Google Sheets como fuente de verd
 
 ### Requirement: Spreadsheet Workbook Schema
 The Google Sheets workbook (`GOOGLE_SHEETS_ID`), accessed via **Service Account**, MUST contain 6 tabs:
-1. `Movimientos`: `id` (UUID v4), `fecha` (`YYYY-MM-DD`), `usuario`, `tipo`, `monto_original`, `moneda_original`, `tipo_cambio`, `monto_base` (PEN), `categoria`, `comercio`, `descripcion`, `confianza`, `hash`, `drive_url`, `estado` (`activo` | `anulado`), `created_at` (ISO-8601 `-05:00`).
+1. `Movimientos`: `id` (UUID v4), `fecha` (`YYYY-MM-DD`), `usuario`, `tipo`, `monto_original`, `moneda_original`, `tipo_cambio`, `monto_base` (PEN), `categoria`, `comercio`, `descripcion`, `confianza`, `hash`, `file_unique_id` (nullable, Telegram's stable file ID for media), `drive_url`, `estado` (`activo` | `anulado`), `created_at` (ISO-8601 `-05:00`).
 2. `Categorías`: closed list (`categoria`, `tipo_aplicable`, `activa`).
-3. `Usuarios`: mapping of `chat_id`, `nombre_corto`, `rol` (`admin` | `miembro`).
+3. `Usuarios`: metadata-only mapping of `chat_id`, `nombre_corto`, `rol` (`admin` | `miembro`). Authorization is enforced exclusively by `TELEGRAM_ALLOWED_CHAT_IDS` in `.env`, not by this tab.
 4. `Por revisar`: same schema as `Movimientos` plus `razon_baja_confianza`.
 5. `Resumen`: formulas and pivot tables aggregating only rows in `Movimientos` where `estado = "activo"` and `tipo != "transferencia_interna"`.
 6. `Config`: key-value settings (`clave`, `valor`, `updated_at`), including `tipo_cambio_usd_pen` as the deterministic reference/fallback exchange rate.
@@ -27,7 +27,14 @@ Every processed photo or screenshot MUST be uploaded to `GOOGLE_DRIVE_EVIDENCE_F
 - **THEN** the Drive file URL MUST be stored in the `drive_url` column of the corresponding row
 
 ### Requirement: Non-Blocking Duplicate Detection
-Before appending to `Movimientos`, the system MUST compute `hash = sha256(fecha + "|" + usuario + "|" + monto_original + "|" + categoria + "|" + normalize(comercio))` (lowercase, trimmed, stripped of punctuation/corporate suffixes like `S.A.C.`).
+Before appending to `Movimientos`, the system MUST run two non-blocking duplicate checks:
+1. **Exact media duplicate check:** For photo/document/audio inputs, check if Telegram's `file_unique_id` already exists in an `activo` row of `Movimientos` (catches re-sent receipts deterministically without depending on LLM output).
+2. **Normalized transaction hash:** Compute `hash = sha256(fecha + "|" + monto_original + "|" + normalize(comercio))` (lowercase, trimmed, stripped of punctuation/corporate suffixes like `S.A.C.`). `categoria` is intentionally excluded so LLM reclassification does not bypass detection, and `usuario` is excluded so duplicate family expenses logged by two different members still trigger an alert.
+
+#### Scenario: Exact same receipt image sent twice
+- **WHEN** an incoming image's `file_unique_id` matches an existing `activo` row in `Movimientos`
+- **THEN** the system MUST NOT append automatically
+- **AND** it MUST save the pending payload in `finanzas_bot.bot_pending_actions` and prompt the user with inline buttons (`Guardar igual`, `Cancelar`)
 
 #### Scenario: Matching active hash found
 - **WHEN** the computed hash matches an existing row in `Movimientos` with `estado = "activo"` and `comercio != "Sin especificar"`

@@ -14,7 +14,7 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 - **Respaldo y monitoreo:** `pg_dump` + exportación de flujos n8n vía cron + `rclone` hacia Google Drive; backups semanales de Hostinger; UptimeRobot o Uptime Kuma.
 
 ## Domain Standards & Data Conventions
-- **Usuarios autorizados:** Exactamente 3 `chat_id` en lista blanca (1 con rol `admin`, 2 con rol `miembro`). Cualquier otro `chat_id` se descarta silenciosamente.
+- **Usuarios autorizados:** Exactamente 3 `chat_id` en lista blanca. `TELEGRAM_ALLOWED_CHAT_IDS` en `.env` es la **única fuente de verdad para autorización** (cualquier otro `chat_id` se descarta silenciosamente); la pestaña `Usuarios` en Google Sheets solo mapea metadatos (`nombre_corto`, `rol`).
 - **Zona horaria:** `America/Lima` (`UTC-5`) obligatoria en contenedores, n8n, cron y prompts del LLM.
 - **Moneda base:** `PEN`. Soporte multimoneda (ej. `USD`) guardando `moneda_original`, `tipo_cambio` referencial y `monto_base` en `PEN`.
 - **Formato de fechas:** ISO-8601 (`YYYY-MM-DD` para fechas de movimiento; `YYYY-MM-DDTHH:mm:ss-05:00` para timestamps).
@@ -32,7 +32,7 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
   5. `05-manejo-errores`: captura global de fallos con degradación elegante (mensaje simple al usuario, detalle técnico sanitizado solo al `admin`).
   6. `sub-llm-extractor` (sub-workflow interno): único punto de llamada a la API de Gemini (`LLM_MODEL` parametrizado por `.env`). Recibe `{tipo_entrada, contenido, caption, categorias}` y devuelve el contrato estándar `movimientos[]`, permitiendo cambiar de modelo o proveedor sin tocar los flujos principales.
 - **Estado de interacciones e idempotencia:** Debido al límite de 64 bytes de `callback_data` en Telegram, toda acción pendiente (confirmación de duplicados, cambio de categoría, borrado rápido) persiste su payload en la DB dedicada `finanzas_bot` (`bot_pending_actions`, TTL 15 minutos). La misma DB almacena `bot_processed_updates` para deduplicar reintentos de webhook por `update_id`.
-- **Anti-duplicados no bloqueante:** Se calcula un hash normalizado `(fecha + usuario + monto + categoria + comercio_normalizado)` que actúa como alerta interactiva (`Guardar igual` / `Cancelar`), nunca como descarte silencioso. Cuando `comercio` es `"Sin especificar"`, la alerta se restringe a una ventana de 15 minutos del mismo usuario para evitar falsos positivos.
+- **Anti-duplicados no bloqueante:** Para archivos multimedia, se verifica primero el `file_unique_id` estable de Telegram (detección exacta independiente del LLM). Adicionalmente, se calcula un hash normalizado `(fecha + monto + comercio_normalizado)` —sin `categoria` ni `usuario`— que actúa como alerta interactiva (`Guardar igual` / `Cancelar`), detectando incluso gastos familiares registrados por dos miembros distintos. Cuando `comercio` es `"Sin especificar"`, la alerta se restringe a una ventana de 15 minutos del mismo usuario para evitar falsos positivos.
 - **Inyección de catálogo cerrado:** Las categorías válidas viven en la pestaña `Categorías` de Google Sheets y se inyectan dinámicamente en el esquema del LLM.
 
 ## Security & Privacy Rules
@@ -62,8 +62,10 @@ Variables mínimas requeridas por la infraestructura:
 - `TZ=America/Lima`
 - `N8N_ENCRYPTION_KEY`, `N8N_HOST`, `WEBHOOK_URL`
 - `POSTGRES_DB`, `BOT_POSTGRES_DB=finanzas_bot`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
-- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ADMIN_CHAT_ID`
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (solo `[A-Za-z0-9_-]`, máximo 256 caracteres), `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ADMIN_CHAT_ID`
 - `LLM_PROVIDER=gemini`, `LLM_API_KEY`, `LLM_MODEL` (alias estable de Gemini Flash)
+- `EXCHANGE_RATE_API_URL` (endpoint de tipo de cambio `USD → PEN`, con fallback a la pestaña `Config`)
+- `RCLONE_REMOTE_NAME` (nombre del remoto configurado en `rclone` para backups en Drive)
 - `GOOGLE_SHEETS_ID`, `GOOGLE_DRIVE_EVIDENCE_FOLDER_ID`, `GOOGLE_DRIVE_BACKUP_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON_PATH` (solo Sheets; credenciales OAuth2 de Drive viven cifradas en n8n y `rclone.conf`)
 
 ## Scope & Non-Goals (Phase 1)
