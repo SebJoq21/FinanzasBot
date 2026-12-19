@@ -7,7 +7,7 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 - **Canal de entrada:** Telegram Bot API (Webhook + BotFather + Inline Keyboards).
 - **Orquestación:** n8n Community Edition (autoalojado en Docker).
 - **Base de datos interna y estado:** PostgreSQL (almacenamiento interno de n8n + tabla `bot_pending_actions` para estado efímero de interacciones).
-- **IA / Extracción:** LLM multimodal en la nube con salida JSON estructurada (ej. Gemini Flash en capa *pay-as-you-go*). Nodo desacoplado e intercambiable. Ollama local queda únicamente como respaldo secundario para texto (descartado para visión en este servidor).
+- **IA / Extracción:** **Gemini Flash** vía **API Key dedicada de Google AI Studio** en capa *pay-as-you-go* (cubierta por créditos mensuales de Google AI Pro). Procesamiento multimodal nativo (texto, fotos de boletas, capturas de transferencias y notas de voz) con *Structured Outputs* (JSON Schema). Aislado en un sub-workflow intercambiable; Ollama local queda únicamente como respaldo secundario para texto (descartado para visión en este servidor).
 - **Almacenamiento (Fuente de verdad):** Google Sheets (vía Google Sheets API con Service Account) + Google Drive (respaldo de imágenes originales y backups).
 - **Infraestructura:** VPS Hostinger KVM 2 (2 vCPU, 8 GB RAM, sin GPU), Ubuntu 24.04 LTS, Docker & Docker Compose.
 - **Red y TLS:** Cloudflare Tunnel + Cloudflare Access (opción preferida para no exponer puertos 80/443 y aislar el editor de n8n) o Caddy con HTTPS automático (Let's Encrypt) restringiendo el acceso al editor.
@@ -30,12 +30,15 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
   3. `03-comandos-y-callbacks`: comandos (`/resumen`, `/deshacer`, `/categorias`, `/ayuda`) y callbacks de botones inline.
   4. `04-resumen-programado`: reportes automáticos semanal y mensual.
   5. `05-manejo-errores`: captura global de fallos con degradación elegante (mensaje simple al usuario, detalle técnico sanitizado solo al `admin`).
+  6. `sub-llm-extractor` (sub-workflow interno): único punto de llamada a la API de Gemini (`LLM_MODEL` parametrizado por `.env`). Recibe `{tipo_entrada, contenido, caption, categorias}` y devuelve el contrato estándar `movimientos[]`, permitiendo cambiar de modelo o proveedor sin tocar los flujos principales.
 - **Estado de interacciones:** Debido al límite de 64 bytes de `callback_data` en Telegram, toda acción pendiente (confirmación de duplicados, cambio de categoría, borrado rápido) persiste su payload en PostgreSQL (`bot_pending_actions`) con TTL de 15 minutos.
 - **Anti-duplicados no bloqueante:** Se calcula un hash normalizado `(fecha + monto + comercio_normalizado)` que actúa como alerta interactiva (`Guardar igual` / `Cancelar`), nunca como descarte silencioso.
 - **Inyección de catálogo cerrado:** Las categorías válidas viven en la pestaña `Categorías` de Google Sheets y se inyectan dinámicamente en el esquema del LLM.
 
 ## Security & Privacy Rules
-- **Privacidad financiera en IA:** Priorizar API *pay-as-you-go* con garantía contractual de no entrenamiento con datos de usuario. No enviar nombres completos ni números de cuenta al LLM.
+- **Privacidad financiera en IA:** Uso obligatorio de la API Key de Gemini en **tier de pago** (facturación vinculada + créditos de Google AI Pro) para garantizar contractualmente que los prompts y comprobantes no se usen para entrenar modelos. Prohibido enviar nombres completos o números de cuenta al LLM.
+- **Control de costos (*Spend Cap*):** Configurar un límite de gasto mensual bajo (ej. `$5 USD`) en la cuenta de facturación asociada a la API Key para evitar consumos inesperados ante bucles de reintento.
+- **Aislamiento de credenciales de IA:** Generar una API Key dedicada exclusivamente a este bot, sin reutilizarla en otros proyectos.
 - **Autenticación de Webhook:** Validar obligatoriamente el header `X-Telegram-Bot-Api-Secret-Token` antes de ejecutar lógica de negocio.
 - **Aislamiento de superficie:** Solo la ruta `/webhook/*` de n8n puede ser pública. El editor de n8n debe permanecer detrás de autenticación reforzada (Cloudflare Access / VPN / lista IP).
 - **Hardening del VPS:** SSH únicamente por llave, UFW/firewall activo, `fail2ban` y actualizaciones automáticas de seguridad del sistema operativo.
@@ -47,8 +50,9 @@ Chatbot/agente de finanzas personales y familiares sobre Telegram que permite a 
 ## Engineering & Testing Conventions
 - **Versionado de infraestructura:** Todas las imágenes en `docker-compose.yml` deben usar tags fijos (prohibido `:latest` y actualizaciones automáticas).
 - **Control de versiones:** Repositorio privado en GitHub con `infra/`, `workflows/` (JSON exportados), `prompts/`, `openspec/` y `docs/runbook.md`.
+- **Laboratorio de prompts:** Google AI Studio Playground se utiliza exclusivamente como entorno de pruebas para validar `prompts/extraction.system.md` y `prompts/extraction.schema.json` antes de desplegar cambios en `sub-llm-extractor`.
 - **Higiene de datos de prueba:** Las boletas y capturas reales de la familia viven únicamente en local dentro de `evals/raw/` (listado en `.gitignore`). En Git solo se suben casos anonimizados (`evals/cases.sample.json`).
-- **Benchmark obligatorio:** Cualquier cambio de modelo o prompt debe evaluarse contra 20–30 muestras reales (boletas físicas, capturas de transferencias y mensajes de texto) cumpliendo:
+- **Benchmark obligatorio:** Cualquier cambio de modelo o prompt debe evaluarse contra 20–30 muestras reales (boletas físicas, capturas de transferencias, audios y mensajes de texto) cumpliendo:
   - Exactitud en `monto` y `fecha` >= 95%
   - Exactitud en `categoria` >= 85%
   - Fallos de parseo JSON = 0%
@@ -59,9 +63,9 @@ Variables mínimas requeridas por la infraestructura:
 - `N8N_ENCRYPTION_KEY`, `N8N_HOST`, `WEBHOOK_URL`
 - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ADMIN_CHAT_ID`
-- `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`
+- `LLM_PROVIDER=gemini`, `LLM_API_KEY`, `LLM_MODEL` (alias estable de Gemini Flash)
 - `GOOGLE_SHEETS_ID`, `GOOGLE_DRIVE_EVIDENCE_FOLDER_ID`, `GOOGLE_DRIVE_BACKUP_FOLDER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON_PATH`
 
 ## Scope & Non-Goals (Phase 1)
-- **In Scope:** Ingesta por Telegram (texto, foto, audio), extracción con LLM, persistencia en Google Sheets + Drive, comandos básicos, botones inline, detección de duplicados, resúmenes programados, backups automatizados y runbook operativo.
+- **In Scope:** Ingesta por Telegram (texto, foto, audio), extracción con Gemini Flash vía `sub-llm-extractor`, persistencia en Google Sheets + Drive, comandos básicos, botones inline, detección de duplicados, resúmenes programados, backups automatizados y runbook operativo.
 - **Out of Scope (Phase 2):** Tablero en Looker Studio conectado a Google Sheets y eventual interfaz web propia (Next.js) solo si los flujos de Telegram + Sheets dejan de ser suficientes.
